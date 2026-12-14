@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -55,6 +58,7 @@ import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.FullscreenScreensaver
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.DeepNight
 import com.example.ui.theme.GlacierDeep
 import com.example.ui.theme.GlacierIce
@@ -136,7 +140,7 @@ private fun SkydriftTvApp(
             .fillMaxSize()
             .background(
                 Brush.horizontalGradient(
-                    colors = listOf(Color(0xFF0A0F19), ObsidianVoid, Color(0xFF090D15))
+                    colors = listOf(Color(0xFF0A101B), ObsidianVoid, Color(0xFF080C14))
                 )
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -144,27 +148,32 @@ private fun SkydriftTvApp(
         NavigationRail(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(96.dp),
-            containerColor = DeepNight.copy(alpha = 0.94f),
+                .width(108.dp),
+            containerColor = DeepNight.copy(alpha = 0.96f),
             contentColor = SoftMist,
             header = {
                 Column(
-                    modifier = Modifier.padding(top = 18.dp, bottom = 12.dp),
+                    modifier = Modifier.padding(top = 22.dp, bottom = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Tv,
                         contentDescription = "Android TV",
                         tint = GlacierIce,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(30.dp)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "TV",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GlacierIce.copy(alpha = 0.85f)
+                    )
                 }
             }
         ) {
             Column(
                 modifier = Modifier.fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 AppDestination.entries.forEach { dest ->
@@ -178,7 +187,12 @@ private fun SkydriftTvApp(
                                 contentDescription = stringResource(dest.labelRes)
                             )
                         },
-                        label = { Text(text = stringResource(dest.labelRes)) },
+                        label = {
+                            Text(
+                                text = stringResource(dest.labelRes),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        },
                         colors = NavigationRailItemDefaults.colors(
                             selectedIconColor = GlacierIce,
                             selectedTextColor = GlacierIce,
@@ -187,11 +201,12 @@ private fun SkydriftTvApp(
                             unselectedTextColor = MutedCloud
                         ),
                         modifier = Modifier
+                            .padding(horizontal = 6.dp)
                             .tvFocusScale(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 focusedBorderColor = GlacierIce,
                                 unfocusedBorderColor = Color.Transparent,
-                                scaleFocused = 1.06f
+                                scaleFocused = 1.07f
                             )
                             .testTag(dest.testTag)
                     )
@@ -199,36 +214,51 @@ private fun SkydriftTvApp(
             }
         }
 
+        // Subtle vertical divider separating navigation rail from content canvas
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(1.dp)
+                .background(BorderHairline.copy(alpha = 0.45f))
+        )
+
         Box(modifier = Modifier.weight(1f)) {
-            when (currentDestination) {
-                AppDestination.EXPLORE -> ExploreScreen(
-                    catalogState = catalogState,
-                    filteredAssets = filteredAssets,
-                    selectedCategory = selectedCategory,
-                    favoriteIds = favoriteIds,
-                    onSelectCategory = viewModel::selectCategory,
-                    onStartScreensaver = viewModel::startScreensaver,
-                    onPlayAsset = viewModel::startScreensaverFromAsset,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onRetry = viewModel::refreshCatalog
-                )
-                AppDestination.FAVORITES -> FavoritesScreen(
-                    favoriteAssets = favoriteAssets,
-                    onStartFavorites = viewModel::startScreensaver,
-                    onPlayAsset = viewModel::startScreensaverFromAsset,
-                    onToggleFavorite = viewModel::toggleFavorite
-                )
-                AppDestination.SETTINGS -> SettingsScreen(
-                    settings = settings,
-                    onQualityChange = viewModel::setQuality,
-                    onAutoShuffleChange = viewModel::setAutoShuffle,
-                    onLoopCurrentChange = viewModel::setLoopCurrent,
-                    onShowClockChange = viewModel::setShowClock,
-                    onShowDateChange = viewModel::setShowDate,
-                    onShowLocationCaptionsChange = viewModel::setShowLocationCaptions,
-                    onOledDriftChange = viewModel::setOledDrift,
-                    onRefreshFeed = viewModel::refreshCatalog
-                )
+            Crossfade(
+                targetState = currentDestination,
+                animationSpec = tween(durationMillis = 220),
+                label = "tv_tab_crossfade"
+            ) { destination ->
+                when (destination) {
+                    AppDestination.EXPLORE -> ExploreScreen(
+                        catalogState = catalogState,
+                        filteredAssets = filteredAssets,
+                        selectedCategory = selectedCategory,
+                        favoriteIds = favoriteIds,
+                        activeQuality = settings.quality,
+                        onSelectCategory = viewModel::selectCategory,
+                        onStartScreensaver = viewModel::startScreensaver,
+                        onPlayAsset = viewModel::startScreensaverFromAsset,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onRetry = viewModel::refreshCatalog
+                    )
+                    AppDestination.FAVORITES -> FavoritesScreen(
+                        favoriteAssets = favoriteAssets,
+                        onStartFavorites = viewModel::startScreensaver,
+                        onPlayAsset = viewModel::startScreensaverFromAsset,
+                        onToggleFavorite = viewModel::toggleFavorite
+                    )
+                    AppDestination.SETTINGS -> SettingsScreen(
+                        settings = settings,
+                        onQualityChange = viewModel::setQuality,
+                        onAutoShuffleChange = viewModel::setAutoShuffle,
+                        onLoopCurrentChange = viewModel::setLoopCurrent,
+                        onShowClockChange = viewModel::setShowClock,
+                        onShowDateChange = viewModel::setShowDate,
+                        onShowLocationCaptionsChange = viewModel::setShowLocationCaptions,
+                        onOledDriftChange = viewModel::setOledDrift,
+                        onRefreshFeed = viewModel::refreshCatalog
+                    )
+                }
             }
         }
     }

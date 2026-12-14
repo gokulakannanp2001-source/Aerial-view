@@ -23,6 +23,7 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.model.AerialAsset
 import com.example.data.model.AerialSettings
+import com.example.data.model.supportsHdrPlayback
 import com.example.data.preferences.AerialPreferencesRepository
 import com.example.data.remote.AppleAerialFeedClient
 import kotlinx.coroutines.CoroutineScope
@@ -81,7 +82,7 @@ class AerialDreamService : DreamService() {
 
     private fun buildDreamLayout(): View {
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#07090D"))
+            setBackgroundColor(Color.BLACK)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -93,7 +94,9 @@ class AerialDreamService : DreamService() {
             useController = false
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-            setShutterBackgroundColor(Color.parseColor("#07090D"))
+            setShutterBackgroundColor(Color.BLACK)
+            setKeepContentOnPlayerReset(true)
+            setBackgroundColor(Color.BLACK)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -206,21 +209,32 @@ class AerialDreamService : DreamService() {
             }
             playlist = if (activeSettings.autoShuffle) baseList.shuffled() else baseList
 
+            val hdrSupported = supportsHdrPlayback()
+            val mediaItems = playlist.mapNotNull { asset ->
+                asset.resolveStreamUrl(activeSettings.quality, hdrSupported)?.let { url ->
+                    MediaItem.Builder().setUri(url).setMediaId(asset.id).build()
+                }
+            }
+            if (mediaItems.isEmpty()) {
+                return@launch
+            }
+
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val hasHdr = activeSettings.quality == com.example.data.model.VideoQuality.UHD_4K_HDR && hdrSupported
+                window?.colorMode = if (hasHdr) {
+                    android.content.pm.ActivityInfo.COLOR_MODE_HDR
+                } else {
+                    android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
+                }
+            }
+
             val exoPlayer = ExoPlayer.Builder(this@AerialDreamService).build().apply {
                 volume = 0f
+                videoScalingMode = androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
                 repeatMode = if (activeSettings.loopCurrent) {
                     Player.REPEAT_MODE_ONE
                 } else {
                     Player.REPEAT_MODE_ALL
-                }
-                val mediaItems = playlist.mapNotNull { asset ->
-                    asset.resolveStreamUrl(activeSettings.quality)?.let { url ->
-                        MediaItem.Builder().setUri(url).setMediaId(asset.id).build()
-                    }
-                }
-                if (mediaItems.isEmpty()) {
-                    release()
-                    return@launch
                 }
                 setMediaItems(mediaItems)
                 prepare()

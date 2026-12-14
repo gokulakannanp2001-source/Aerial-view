@@ -5,9 +5,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,13 +34,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Water
 import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,26 +88,29 @@ fun AerialCategory.icon(): ImageVector = when (this) {
 }
 
 fun AerialCategory.accentGradient(): List<Color> = when (this) {
-    AerialCategory.SPACE -> listOf(Color(0xFF142B50), Color(0xFF0A0E17))
-    AerialCategory.CITY -> listOf(Color(0xFF312446), Color(0xFF0D111A))
-    AerialCategory.NATURE -> listOf(Color(0xFF143530), Color(0xFF0A1014))
-    AerialCategory.OCEAN -> listOf(Color(0xFF10344A), Color(0xFF080D14))
-    AerialCategory.DESERT -> listOf(Color(0xFF3E2A1A), Color(0xFF110D0A))
-    else -> listOf(Color(0xFF1B2E46), Color(0xFF0B0F17))
+    AerialCategory.SPACE -> listOf(Color(0xFF15305B), Color(0xFF0A0E17))
+    AerialCategory.CITY -> listOf(Color(0xFF35264E), Color(0xFF0D111A))
+    AerialCategory.NATURE -> listOf(Color(0xFF163D36), Color(0xFF0A1014))
+    AerialCategory.OCEAN -> listOf(Color(0xFF113A53), Color(0xFF080D14))
+    AerialCategory.DESERT -> listOf(Color(0xFF47301C), Color(0xFF110D0A))
+    else -> listOf(Color(0xFF1E334D), Color(0xFF0B0F17))
 }
 
 @Composable
 fun Modifier.tvFocusScale(
     shape: Shape,
     focusedBorderColor: Color = GlacierIce,
-    unfocusedBorderColor: Color = BorderHairline.copy(alpha = 0.7f),
+    unfocusedBorderColor: Color = BorderHairline.copy(alpha = 0.55f),
     scaleFocused: Float = 1.04f,
     onFocusChange: ((Boolean) -> Unit)? = null
 ): Modifier {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) scaleFocused else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "tv_focus_scale"
     )
     val borderColor by animateColorAsState(
@@ -140,12 +143,12 @@ fun CategoryFilterPill(
         targetValue = when {
             isFocused -> SoftMist
             selected -> GlacierIce
-            else -> CharcoalMist
+            else -> CharcoalMist.copy(alpha = 0.85f)
         },
         label = "chip_bg"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected || isFocused) ObsidianVoid else SoftMist,
+        targetValue = if (selected || isFocused) ObsidianVoid else SoftMist.copy(alpha = 0.9f),
         label = "chip_fg"
     )
     val pillShape = RoundedCornerShape(50)
@@ -156,7 +159,7 @@ fun CategoryFilterPill(
             .tvFocusScale(
                 shape = pillShape,
                 focusedBorderColor = GlacierIce,
-                unfocusedBorderColor = if (selected) Color.Transparent else BorderHairline,
+                unfocusedBorderColor = if (selected) Color.Transparent else BorderHairline.copy(alpha = 0.7f),
                 scaleFocused = 1.06f,
                 onFocusChange = { isFocused = it }
             )
@@ -188,39 +191,48 @@ fun CategoryFilterPill(
 }
 
 /**
- * Widescreen 10-foot Android TV card with D-pad focus glow and subtle scale lift.
+ * Single-stop D-pad friendly widescreen Android TV card.
+ * Press OK to play, hold OK to toggle favorite—keeps grid navigation smooth with zero trapped inner buttons.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TvAerialCard(
     asset: AerialAsset,
     isFavorite: Boolean,
     onPlayClick: () -> Unit,
     onFavoriteClick: () -> Unit,
+    onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val captionPreview = asset.captionAtSeconds(0L)
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = RoundedCornerShape(22.dp)
     val cardGradient = Brush.linearGradient(colors = asset.category.accentGradient())
     var cardFocused by remember { mutableStateOf(false) }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(168.dp)
+            .height(170.dp)
             .tvFocusScale(
                 shape = cardShape,
                 focusedBorderColor = GlacierIce,
-                unfocusedBorderColor = BorderHairline.copy(alpha = 0.65f),
+                unfocusedBorderColor = BorderHairline.copy(alpha = 0.55f),
                 scaleFocused = 1.045f,
-                onFocusChange = { cardFocused = it }
+                onFocusChange = { focused ->
+                    cardFocused = focused
+                    if (focused) onFocused?.invoke()
+                }
             )
             .clip(cardShape)
             .focusable()
-            .clickable(onClick = onPlayClick)
+            .combinedClickable(
+                onClick = onPlayClick,
+                onLongClick = onFavoriteClick
+            )
             .testTag("aerial_card_${asset.id}"),
         shape = cardShape,
         color = CharcoalMist,
-        tonalElevation = if (cardFocused) 8.dp else 2.dp
+        tonalElevation = if (cardFocused) 10.dp else 2.dp
     ) {
         Box(
             modifier = Modifier
@@ -228,17 +240,30 @@ fun TvAerialCard(
                 .background(cardGradient)
                 .padding(18.dp)
         ) {
-            // Subtle oversized decorative category icon in corner
+            // Subtle oversized decorative emblem in background
             Icon(
                 imageVector = asset.category.icon(),
                 contentDescription = null,
-                tint = GlacierIce.copy(alpha = if (cardFocused) 0.22f else 0.10f),
+                tint = GlacierIce.copy(alpha = if (cardFocused) 0.24f else 0.09f),
                 modifier = Modifier
-                    .size(84.dp)
-                    .align(Alignment.TopEnd)
+                    .size(92.dp)
+                    .align(Alignment.CenterEnd)
             )
 
-            // Play indicator + badges top row
+            // Subtle dark bottom vignette for effortless text contrast across the room
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(90.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, ObsidianVoid.copy(alpha = 0.55f))
+                        )
+                    )
+            )
+
+            // Top badges + passive favorite badge
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -252,41 +277,36 @@ fun TvAerialCard(
                 ) {
                     MetadataBadge(
                         text = asset.category.displayName.uppercase(),
-                        background = if (cardFocused) GlacierIce else GlacierDeep.copy(alpha = 0.85f),
+                        background = if (cardFocused) GlacierIce else ObsidianVoid.copy(alpha = 0.45f),
                         contentColor = if (cardFocused) ObsidianVoid else GlacierIce
                     )
                     asset.availableQualityBadges.firstOrNull()?.let { badge ->
                         MetadataBadge(
                             text = badge,
-                            background = ObsidianVoid.copy(alpha = 0.55f),
+                            background = ObsidianVoid.copy(alpha = 0.5f),
                             contentColor = if (badge.contains("4K")) ChampagneGold else SoftMist
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = onFavoriteClick,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .tvFocusScale(
-                            shape = CircleShape,
-                            focusedBorderColor = SoftRose,
-                            unfocusedBorderColor = Color.Transparent,
-                            scaleFocused = 1.15f
+                if (isFavorite) {
+                    Surface(
+                        shape = CircleShape,
+                        color = ObsidianVoid.copy(alpha = 0.55f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = stringResource(R.string.cd_favorite),
+                            tint = SoftRose,
+                            modifier = Modifier
+                                .padding(6.dp)
+                                .size(15.dp)
                         )
-                        .testTag("favorite_button_${asset.id}")
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = stringResource(R.string.cd_favorite),
-                        tint = if (isFavorite) SoftRose else SoftMist.copy(alpha = 0.8f),
-                        modifier = Modifier.size(20.dp)
-                    )
+                    }
                 }
             }
 
-            // Title & caption bottom block
+            // Bottom title, location preview, and focus action hint
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -300,7 +320,7 @@ fun TvAerialCard(
                     if (cardFocused) {
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(26.dp)
                                 .clip(CircleShape)
                                 .background(GlacierIce),
                             contentAlignment = Alignment.Center
@@ -309,7 +329,7 @@ fun TvAerialCard(
                                 imageVector = Icons.Filled.PlayArrow,
                                 contentDescription = null,
                                 tint = ObsidianVoid,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
@@ -327,9 +347,17 @@ fun TvAerialCard(
                     Text(
                         text = captionPreview,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MutedCloud,
-                        maxLines = 2,
+                        color = if (cardFocused) SoftMist.copy(alpha = 0.85f) else MutedCloud,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (cardFocused) {
+                    Text(
+                        text = if (isFavorite) "OK Play  ·  Hold OK Remove" else "OK Play  ·  Hold OK Save",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GlacierIce.copy(alpha = 0.92f)
                     )
                 }
             }
@@ -427,9 +455,10 @@ fun CatalogErrorView(
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(6.dp))
+            val btnShape = RoundedCornerShape(50)
             Button(
                 onClick = onRetry,
-                shape = RoundedCornerShape(50),
+                shape = btnShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = GlacierIce,
                     contentColor = ObsidianVoid
@@ -437,7 +466,7 @@ fun CatalogErrorView(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .tvFocusScale(
-                        shape = RoundedCornerShape(50),
+                        shape = btnShape,
                         focusedBorderColor = SoftMist,
                         unfocusedBorderColor = Color.Transparent,
                         scaleFocused = 1.07f

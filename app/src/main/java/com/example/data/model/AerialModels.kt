@@ -1,5 +1,10 @@
 package com.example.data.model
 
+import android.content.Context
+import android.os.Build
+import android.view.Display
+import android.view.WindowManager
+
 enum class AerialCategory(val displayName: String) {
     ALL("All"),
     SPACE("Space"),
@@ -28,13 +33,27 @@ data class AerialAsset(
     val url4kHdr: String?,
     val pointsOfInterest: Map<Long, String>
 ) {
-    fun resolveStreamUrl(preferred: VideoQuality): String? {
+    /**
+     * Resolves the sharpest stream URL while avoiding washed-out HDR-on-SDR playback
+     * on displays that do not support native HDR10 / HLG / Dolby Vision.
+     */
+    fun resolveStreamUrl(preferred: VideoQuality, hdrSupported: Boolean = true): String? {
         return when (preferred) {
-            VideoQuality.UHD_4K_HDR -> url4kHdr ?: url4kSdr ?: url1080Sdr ?: url1080H264
-            VideoQuality.UHD_4K_SDR -> url4kSdr ?: url1080Sdr ?: url1080H264 ?: url4kHdr
-            VideoQuality.HD_1080_SDR -> url1080Sdr ?: url1080H264 ?: url4kSdr ?: url4kHdr
-            VideoQuality.HD_1080_H264 -> url1080H264 ?: url1080Sdr ?: url4kSdr ?: url4kHdr
-        }
+            VideoQuality.UHD_4K_HDR -> {
+                if (hdrSupported) {
+                    url4kHdr ?: url4kSdr ?: url1080Sdr ?: url1080H264
+                } else {
+                    url4kSdr ?: url1080Sdr ?: url1080H264 ?: url4kHdr
+                }
+            }
+            VideoQuality.UHD_4K_SDR -> url4kSdr ?: url1080Sdr ?: url1080H264 ?: if (hdrSupported) url4kHdr else null
+            VideoQuality.HD_1080_SDR -> url1080Sdr ?: url1080H264 ?: url4kSdr ?: if (hdrSupported) url4kHdr else null
+            VideoQuality.HD_1080_H264 -> url1080H264 ?: url1080Sdr ?: url4kSdr ?: if (hdrSupported) url4kHdr else null
+        } ?: (url1080Sdr ?: url1080H264 ?: url4kSdr ?: url4kHdr)
+    }
+
+    fun isHdrStream(url: String?): Boolean {
+        return url != null && url == url4kHdr
     }
 
     val availableQualityBadges: List<String>
@@ -50,6 +69,25 @@ data class AerialAsset(
             .filter { it.key <= seconds }
             .maxByOrNull { it.key }
         return matched?.value ?: pointsOfInterest.entries.minByOrNull { it.key }?.value
+    }
+}
+
+fun Context.supportsHdrPlayback(): Boolean {
+    return try {
+        val display: Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            this.display
+        } else {
+            @Suppress("DEPRECATION")
+            (getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay
+        }
+        val hdrTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            display?.hdrCapabilities?.supportedHdrTypes ?: intArrayOf()
+        } else {
+            intArrayOf()
+        }
+        hdrTypes.isNotEmpty()
+    } catch (_: Throwable) {
+        false
     }
 }
 

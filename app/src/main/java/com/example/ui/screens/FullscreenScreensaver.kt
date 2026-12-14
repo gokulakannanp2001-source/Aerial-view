@@ -86,6 +86,8 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.model.AerialAsset
 import com.example.data.model.AerialSettings
+import com.example.data.model.VideoQuality
+import com.example.data.model.supportsHdrPlayback
 import com.example.ui.components.tvFocusScale
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.ChampagneGold
@@ -138,10 +140,25 @@ fun FullscreenScreensaver(
         runCatching { rootFocusRequester.requestFocus() }
     }
 
-    DisposableEffect(Unit) {
+    val hdrSupported = remember(context) { context.supportsHdrPlayback() }
+    val useHdrColorMode = settings.quality == VideoQuality.UHD_4K_HDR && hdrSupported
+
+    DisposableEffect(useHdrColorMode) {
         val activity = context as? Activity
         val window = activity?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val previousColorMode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            window?.colorMode
+        } else {
+            null
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            window?.colorMode = if (useHdrColorMode) {
+                android.content.pm.ActivityInfo.COLOR_MODE_HDR
+            } else {
+                android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
+            }
+        }
         val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
         insetsController?.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -149,20 +166,24 @@ fun FullscreenScreensaver(
 
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && previousColorMode != null) {
+                window?.colorMode = previousColorMode
+            }
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
-    val exoPlayer = remember(playlist, settings.quality, settings.loopCurrent) {
+    val exoPlayer = remember(playlist, settings.quality, settings.loopCurrent, hdrSupported) {
         ExoPlayer.Builder(context).build().apply {
             volume = 0f
+            videoScalingMode = androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
             repeatMode = if (settings.loopCurrent) {
                 Player.REPEAT_MODE_ONE
             } else {
                 Player.REPEAT_MODE_ALL
             }
             val mediaItems = playlist.mapNotNull { asset ->
-                asset.resolveStreamUrl(settings.quality)?.let { url ->
+                asset.resolveStreamUrl(settings.quality, hdrSupported)?.let { url ->
                     MediaItem.Builder().setUri(url).setMediaId(asset.id).build()
                 }
             }
@@ -324,7 +345,9 @@ fun FullscreenScreensaver(
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                    setShutterBackgroundColor(android.graphics.Color.parseColor("#07090D"))
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    setKeepContentOnPlayerReset(true)
+                    setBackgroundColor(android.graphics.Color.BLACK)
                     player = exoPlayer
                 }
             },
