@@ -1,0 +1,6 @@
+{
+  "name": "Skydrift",
+  "description": "A serene Android screensaver app that streams Apple Aerial view videos with ambient clock and location overlays.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
