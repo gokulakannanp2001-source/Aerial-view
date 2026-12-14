@@ -44,8 +44,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.model.AerialAsset
-import com.example.ui.components.TvAerialCard
+import com.example.data.model.UsbVideoItem
+import com.example.ui.components.TvVideoCard
 import com.example.ui.components.tvFocusScale
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.CharcoalMist
@@ -56,18 +56,18 @@ import com.example.ui.theme.SoftMist
 
 @Composable
 fun FavoritesScreen(
-    favoriteAssets: List<AerialAsset>,
-    onStartFavorites: (List<AerialAsset>, Boolean) -> Unit,
-    onPlayAsset: (AerialAsset, List<AerialAsset>) -> Unit,
+    favoriteVideos: List<UsbVideoItem>,
+    onStartFavorites: (List<UsbVideoItem>, Boolean) -> Unit,
+    onPlayVideo: (UsbVideoItem, List<UsbVideoItem>) -> Unit,
     onToggleFavorite: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 250.dp),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 22.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(horizontal = 36.dp, vertical = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
@@ -82,21 +82,21 @@ fun FavoritesScreen(
                         color = SoftMist
                     )
                     Text(
-                        text = if (favoriteAssets.isEmpty()) {
-                            "Curate your own TV screensaver rotation"
+                        text = if (favoriteVideos.isEmpty()) {
+                            "Curate your own USB screensaver rotation"
                         } else {
-                            "${favoriteAssets.size} saved aerials in your rotation"
+                            "${favoriteVideos.size} saved USB videos in your rotation"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MutedCloud
                     )
                 }
 
-                if (favoriteAssets.isNotEmpty()) {
+                if (favoriteVideos.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val btnShape = RoundedCornerShape(50)
                         Button(
-                            onClick = { onStartFavorites(favoriteAssets, false) },
+                            onClick = { onStartFavorites(favoriteVideos, false) },
                             shape = btnShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = GlacierIce,
@@ -121,7 +121,7 @@ fun FavoritesScreen(
                             Text(text = "Play Saved")
                         }
                         OutlinedButton(
-                            onClick = { onStartFavorites(favoriteAssets, true) },
+                            onClick = { onStartFavorites(favoriteVideos, true) },
                             shape = btnShape,
                             border = BorderStroke(1.dp, BorderHairline),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftMist),
@@ -148,20 +148,20 @@ fun FavoritesScreen(
             }
         }
 
-        if (favoriteAssets.isEmpty()) {
+        if (favoriteVideos.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyTvFavoritesCard()
             }
         } else {
             items(
-                items = favoriteAssets,
+                items = favoriteVideos,
                 key = { it.id }
-            ) { asset ->
-                TvAerialCard(
-                    asset = asset,
+            ) { video ->
+                TvVideoCard(
+                    video = video,
                     isFavorite = true,
-                    onPlayClick = { onPlayAsset(asset, favoriteAssets) },
-                    onFavoriteClick = { onToggleFavorite(asset.id) }
+                    onPlayClick = { onPlayVideo(video, favoriteVideos) },
+                    onFavoriteClick = { onToggleFavorite(video.id) }
                 )
             }
         }

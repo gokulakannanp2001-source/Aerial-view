@@ -26,15 +26,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Landscape
-import androidx.compose.material.icons.filled.LocationCity
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.Water
-import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.UsbOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,7 +52,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -64,36 +59,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
-import com.example.data.model.AerialAsset
-import com.example.data.model.AerialCategory
+import com.example.data.model.UsbVideoItem
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.CharcoalMist
-import com.example.ui.theme.GlacierDeep
 import com.example.ui.theme.GlacierIce
 import com.example.ui.theme.MutedCloud
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SlateGlass
 import com.example.ui.theme.SoftMist
 import com.example.ui.theme.SoftRose
+import kotlin.math.abs
 
-fun AerialCategory.icon(): ImageVector = when (this) {
-    AerialCategory.ALL -> Icons.Filled.Public
-    AerialCategory.SPACE -> Icons.Filled.RocketLaunch
-    AerialCategory.CITY -> Icons.Filled.LocationCity
-    AerialCategory.NATURE -> Icons.Filled.Landscape
-    AerialCategory.OCEAN -> Icons.Filled.Water
-    AerialCategory.DESERT -> Icons.Filled.WbSunny
-    AerialCategory.EARTH -> Icons.Filled.Public
-}
-
-fun AerialCategory.accentGradient(): List<Color> = when (this) {
-    AerialCategory.SPACE -> listOf(Color(0xFF15305B), Color(0xFF0A0E17))
-    AerialCategory.CITY -> listOf(Color(0xFF35264E), Color(0xFF0D111A))
-    AerialCategory.NATURE -> listOf(Color(0xFF163D36), Color(0xFF0A1014))
-    AerialCategory.OCEAN -> listOf(Color(0xFF113A53), Color(0xFF080D14))
-    AerialCategory.DESERT -> listOf(Color(0xFF47301C), Color(0xFF110D0A))
-    else -> listOf(Color(0xFF1E334D), Color(0xFF0B0F17))
+private fun cardPaletteFor(seed: String): List<Color> {
+    val palettes = listOf(
+        listOf(Color(0xFF15305B), Color(0xFF0A0E17)),
+        listOf(Color(0xFF31244A), Color(0xFF0D111A)),
+        listOf(Color(0xFF143A34), Color(0xFF0A1014)),
+        listOf(Color(0xFF10374F), Color(0xFF080D14)),
+        listOf(Color(0xFF3E2A19), Color(0xFF110D0A)),
+        listOf(Color(0xFF1E3046), Color(0xFF0B0F17))
+    )
+    val idx = abs(seed.hashCode()) % palettes.size
+    return palettes[idx]
 }
 
 @Composable
@@ -132,8 +120,8 @@ fun Modifier.tvFocusScale(
 }
 
 @Composable
-fun CategoryFilterPill(
-    category: AerialCategory,
+fun FolderFilterPill(
+    label: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -166,7 +154,7 @@ fun CategoryFilterPill(
             .clip(pillShape)
             .focusable()
             .clickable(onClick = onClick)
-            .testTag("category_chip_${category.name.lowercase()}"),
+            .testTag("folder_chip_${label.lowercase()}"),
         shape = pillShape,
         color = bgColor
     ) {
@@ -176,37 +164,38 @@ fun CategoryFilterPill(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
-                imageVector = category.icon(),
+                imageVector = Icons.Filled.Folder,
                 contentDescription = null,
                 tint = contentColor,
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = category.displayName,
+                text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = contentColor
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 /**
- * Single-stop D-pad friendly widescreen Android TV card.
- * Press OK to play, hold OK to toggle favorite—keeps grid navigation smooth with zero trapped inner buttons.
+ * Single-stop D-pad friendly widescreen Android TV card for a local USB video.
+ * Press OK to play immediately; hold OK to toggle favorite.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TvAerialCard(
-    asset: AerialAsset,
+fun TvVideoCard(
+    video: UsbVideoItem,
     isFavorite: Boolean,
     onPlayClick: () -> Unit,
     onFavoriteClick: () -> Unit,
     onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val captionPreview = asset.captionAtSeconds(0L)
     val cardShape = RoundedCornerShape(22.dp)
-    val cardGradient = Brush.linearGradient(colors = asset.category.accentGradient())
+    val cardGradient = Brush.linearGradient(colors = cardPaletteFor(video.folderName + video.title))
     var cardFocused by remember { mutableStateOf(false) }
 
     Surface(
@@ -229,7 +218,7 @@ fun TvAerialCard(
                 onClick = onPlayClick,
                 onLongClick = onFavoriteClick
             )
-            .testTag("aerial_card_${asset.id}"),
+            .testTag("usb_video_card_${video.id.hashCode()}"),
         shape = cardShape,
         color = CharcoalMist,
         tonalElevation = if (cardFocused) 10.dp else 2.dp
@@ -240,17 +229,15 @@ fun TvAerialCard(
                 .background(cardGradient)
                 .padding(18.dp)
         ) {
-            // Subtle oversized decorative emblem in background
             Icon(
-                imageVector = asset.category.icon(),
+                imageVector = Icons.Filled.Movie,
                 contentDescription = null,
-                tint = GlacierIce.copy(alpha = if (cardFocused) 0.24f else 0.09f),
+                tint = GlacierIce.copy(alpha = if (cardFocused) 0.22f else 0.09f),
                 modifier = Modifier
-                    .size(92.dp)
+                    .size(88.dp)
                     .align(Alignment.CenterEnd)
             )
 
-            // Subtle dark bottom vignette for effortless text contrast across the room
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -263,7 +250,6 @@ fun TvAerialCard(
                     )
             )
 
-            // Top badges + passive favorite badge
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -276,15 +262,15 @@ fun TvAerialCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     MetadataBadge(
-                        text = asset.category.displayName.uppercase(),
-                        background = if (cardFocused) GlacierIce else ObsidianVoid.copy(alpha = 0.45f),
+                        text = video.extensionBadge,
+                        background = if (cardFocused) GlacierIce else ObsidianVoid.copy(alpha = 0.48f),
                         contentColor = if (cardFocused) ObsidianVoid else GlacierIce
                     )
-                    asset.availableQualityBadges.firstOrNull()?.let { badge ->
+                    if (video.formattedSize.isNotBlank()) {
                         MetadataBadge(
-                            text = badge,
+                            text = video.formattedSize,
                             background = ObsidianVoid.copy(alpha = 0.5f),
-                            contentColor = if (badge.contains("4K")) ChampagneGold else SoftMist
+                            contentColor = ChampagneGold
                         )
                     }
                 }
@@ -306,7 +292,6 @@ fun TvAerialCard(
                 }
             }
 
-            // Bottom title, location preview, and focus action hint
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -334,7 +319,7 @@ fun TvAerialCard(
                         }
                     }
                     Text(
-                        text = asset.title,
+                        text = video.title,
                         style = MaterialTheme.typography.titleMedium,
                         color = SoftMist,
                         maxLines = 1,
@@ -343,15 +328,13 @@ fun TvAerialCard(
                     )
                 }
 
-                if (!captionPreview.isNullOrBlank()) {
-                    Text(
-                        text = captionPreview,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (cardFocused) SoftMist.copy(alpha = 0.85f) else MutedCloud,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = video.folderName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (cardFocused) SoftMist.copy(alpha = 0.85f) else MutedCloud,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
                 if (cardFocused) {
                     Text(
@@ -387,7 +370,7 @@ fun MetadataBadge(
 }
 
 @Composable
-fun CatalogLoadingView(modifier: Modifier = Modifier) {
+fun LibraryLoadingView(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -401,7 +384,7 @@ fun CatalogLoadingView(modifier: Modifier = Modifier) {
             modifier = Modifier.size(48.dp)
         )
         Text(
-            text = stringResource(R.string.loading_catalog),
+            text = stringResource(R.string.loading_usb),
             style = MaterialTheme.typography.titleMedium,
             color = MutedCloud,
             textAlign = TextAlign.Center
@@ -410,15 +393,16 @@ fun CatalogLoadingView(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun CatalogErrorView(
+fun LibraryErrorView(
     message: String,
     onRetry: () -> Unit,
+    onSelectFolder: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 24.dp),
+            .padding(vertical = 12.dp),
         shape = RoundedCornerShape(24.dp),
         color = CharcoalMist,
         border = BorderStroke(1.dp, BorderHairline)
@@ -436,50 +420,71 @@ fun CatalogErrorView(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.CloudOff,
+                    imageVector = Icons.Rounded.UsbOff,
                     contentDescription = null,
                     tint = ChampagneGold,
                     modifier = Modifier.size(32.dp)
                 )
             }
             Text(
-                text = stringResource(R.string.error_feed_title),
+                text = stringResource(R.string.error_usb_title),
                 style = MaterialTheme.typography.headlineSmall,
                 color = SoftMist,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = message.ifBlank { stringResource(R.string.error_feed_subtitle) },
+                text = message.ifBlank { stringResource(R.string.error_usb_subtitle) },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MutedCloud,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            val btnShape = RoundedCornerShape(50)
-            Button(
-                onClick = onRetry,
-                shape = btnShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GlacierIce,
-                    contentColor = ObsidianVoid
-                ),
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .tvFocusScale(
-                        shape = btnShape,
-                        focusedBorderColor = SoftMist,
-                        unfocusedBorderColor = Color.Transparent,
-                        scaleFocused = 1.07f
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val btnShape = RoundedCornerShape(50)
+                Button(
+                    onClick = onSelectFolder,
+                    shape = btnShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GlacierIce,
+                        contentColor = ObsidianVoid
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .tvFocusScale(
+                            shape = btnShape,
+                            focusedBorderColor = SoftMist,
+                            unfocusedBorderColor = Color.Transparent,
+                            scaleFocused = 1.07f
+                        )
+                        .testTag("error_select_folder_button")
+                ) {
+                    Text(text = stringResource(R.string.action_select_usb_folder))
+                }
+                Button(
+                    onClick = onRetry,
+                    shape = btnShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SlateGlass,
+                        contentColor = SoftMist
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .tvFocusScale(
+                            shape = btnShape,
+                            focusedBorderColor = GlacierIce,
+                            unfocusedBorderColor = Color.Transparent,
+                            scaleFocused = 1.07f
+                        )
+                        .testTag("retry_scan_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
-                    .testTag("retry_feed_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.action_retry))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(R.string.action_retry))
+                }
             }
         }
     }

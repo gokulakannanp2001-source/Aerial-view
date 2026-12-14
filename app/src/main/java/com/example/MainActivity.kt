@@ -1,10 +1,13 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -24,12 +27,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,12 +50,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.AerialViewModel
+import com.example.ui.components.AddUrlDialog
 import com.example.ui.components.tvFocusScale
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.FavoritesScreen
@@ -73,11 +78,11 @@ enum class AppDestination(
     val unselectedIcon: ImageVector,
     val testTag: String
 ) {
-    EXPLORE(
+    LIBRARY(
         labelRes = R.string.nav_explore,
-        selectedIcon = Icons.Filled.Explore,
-        unselectedIcon = Icons.Outlined.Explore,
-        testTag = "nav_explore"
+        selectedIcon = Icons.Filled.VideoLibrary,
+        unselectedIcon = Icons.Outlined.VideoLibrary,
+        testTag = "nav_library"
     ),
     FAVORITES(
         labelRes = R.string.nav_favorites,
@@ -112,15 +117,53 @@ class MainActivity : ComponentActivity() {
 private fun SkydriftTvApp(
     viewModel: AerialViewModel = viewModel()
 ) {
-    val catalogState by viewModel.catalogState.collectAsStateWithLifecycle()
-    val filteredAssets by viewModel.filteredAssets.collectAsStateWithLifecycle()
-    val favoriteAssets by viewModel.favoriteAssets.collectAsStateWithLifecycle()
-    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+    val filteredVideos by viewModel.filteredVideos.collectAsStateWithLifecycle()
+    val availableFolders by viewModel.availableFolders.collectAsStateWithLifecycle()
+    val selectedFolder by viewModel.selectedFolder.collectAsStateWithLifecycle()
+    val favoriteVideos by viewModel.favoriteVideos.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val hasSource by viewModel.hasConfiguredSource.collectAsStateWithLifecycle()
+    val customUrlCount by viewModel.customUrlCount.collectAsStateWithLifecycle()
     val activeSession by viewModel.activeSession.collectAsStateWithLifecycle()
 
-    var currentDestination by rememberSaveable { mutableStateOf(AppDestination.EXPLORE) }
+    var currentDestination by rememberSaveable { mutableStateOf(AppDestination.LIBRARY) }
+    var showAddUrlDialog by rememberSaveable { mutableStateOf(false) }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.onUsbFolderSelected(uri)
+        }
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
+            viewModel.onVideoFilesSelected(uris)
+        }
+    }
+
+    val launchFolderPicker = { folderPickerLauncher.launch(null) }
+    val launchFilePicker = { filePickerLauncher.launch(arrayOf("video/*")) }
 
     val session = activeSession
     if (session != null) {
@@ -214,7 +257,6 @@ private fun SkydriftTvApp(
             }
         }
 
-        // Subtle vertical divider separating navigation rail from content canvas
         Box(
             modifier = Modifier
                 .fillMaxHeight()
@@ -229,37 +271,59 @@ private fun SkydriftTvApp(
                 label = "tv_tab_crossfade"
             ) { destination ->
                 when (destination) {
-                    AppDestination.EXPLORE -> ExploreScreen(
-                        catalogState = catalogState,
-                        filteredAssets = filteredAssets,
-                        selectedCategory = selectedCategory,
+                    AppDestination.LIBRARY -> ExploreScreen(
+                        libraryState = libraryState,
+                        filteredVideos = filteredVideos,
+                        availableFolders = availableFolders,
+                        selectedFolder = selectedFolder,
                         favoriteIds = favoriteIds,
-                        activeQuality = settings.quality,
-                        onSelectCategory = viewModel::selectCategory,
+                        onSelectFolder = viewModel::selectFolder,
+                        onPickUsbFolder = launchFolderPicker,
+                        onPickVideoFiles = launchFilePicker,
+                        onAddVideoUrl = { showAddUrlDialog = true },
                         onStartScreensaver = viewModel::startScreensaver,
-                        onPlayAsset = viewModel::startScreensaverFromAsset,
+                        onPlayVideo = viewModel::startScreensaverFromVideo,
                         onToggleFavorite = viewModel::toggleFavorite,
-                        onRetry = viewModel::refreshCatalog
+                        onRescan = viewModel::rescanUsbLibrary
                     )
                     AppDestination.FAVORITES -> FavoritesScreen(
-                        favoriteAssets = favoriteAssets,
+                        favoriteVideos = favoriteVideos,
                         onStartFavorites = viewModel::startScreensaver,
-                        onPlayAsset = viewModel::startScreensaverFromAsset,
+                        onPlayVideo = viewModel::startScreensaverFromVideo,
                         onToggleFavorite = viewModel::toggleFavorite
                     )
                     AppDestination.SETTINGS -> SettingsScreen(
                         settings = settings,
-                        onQualityChange = viewModel::setQuality,
+                        hasSource = hasSource,
+                        customUrlCount = customUrlCount,
+                        availableFolders = availableFolders,
+                        selectedFolder = selectedFolder,
+                        activeVideoCount = filteredVideos.size,
+                        onSelectFolder = viewModel::selectFolder,
+                        onPickUsbFolder = launchFolderPicker,
+                        onPickVideoFiles = launchFilePicker,
+                        onAddVideoUrl = { showAddUrlDialog = true },
+                        onClearUrls = viewModel::clearCustomUrls,
+                        onRescanUsb = viewModel::rescanUsbLibrary,
+                        onClearSource = viewModel::clearUsbSources,
                         onAutoShuffleChange = viewModel::setAutoShuffle,
+                        onPlayFavoritesOnlyChange = viewModel::setPlayFavoritesOnly,
                         onLoopCurrentChange = viewModel::setLoopCurrent,
                         onShowClockChange = viewModel::setShowClock,
                         onShowDateChange = viewModel::setShowDate,
-                        onShowLocationCaptionsChange = viewModel::setShowLocationCaptions,
+                        onShowVideoTitleChange = viewModel::setShowVideoTitle,
                         onOledDriftChange = viewModel::setOledDrift,
-                        onRefreshFeed = viewModel::refreshCatalog
+                        onEnableHdrColorModeChange = viewModel::setEnableHdrColorMode
                     )
                 }
             }
         }
+    }
+
+    if (showAddUrlDialog) {
+        AddUrlDialog(
+            onDismiss = { showAddUrlDialog = false },
+            onAddUrl = { url, title -> viewModel.addVideoUrl(url, title) }
+        )
     }
 }

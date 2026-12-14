@@ -1,6 +1,6 @@
 {
   "name": "Skydrift",
-  "description": "A serene Android screensaver app that streams Apple Aerial view videos with ambient clock and location overlays.",
+  "description": "An offline Android TV screensaver app that plays local videos directly from a connected USB drive with ambient clock and OLED drift.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

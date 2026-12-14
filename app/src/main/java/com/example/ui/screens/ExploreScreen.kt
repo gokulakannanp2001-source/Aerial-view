@@ -25,11 +25,15 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -55,17 +59,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.model.AerialAsset
-import com.example.data.model.AerialCatalogState
-import com.example.data.model.AerialCategory
-import com.example.data.model.VideoQuality
-import com.example.ui.components.CatalogErrorView
-import com.example.ui.components.CatalogLoadingView
-import com.example.ui.components.CategoryFilterPill
-import com.example.ui.components.TvAerialCard
+import com.example.data.model.UsbLibraryState
+import com.example.data.model.UsbVideoItem
+import com.example.ui.components.FolderFilterPill
+import com.example.ui.components.LibraryErrorView
+import com.example.ui.components.LibraryLoadingView
+import com.example.ui.components.TvVideoCard
 import com.example.ui.components.tvFocusScale
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.ChampagneGold
@@ -78,26 +81,27 @@ import com.example.ui.theme.SoftMist
 
 @Composable
 fun ExploreScreen(
-    catalogState: AerialCatalogState,
-    filteredAssets: List<AerialAsset>,
-    selectedCategory: AerialCategory,
+    libraryState: UsbLibraryState,
+    filteredVideos: List<UsbVideoItem>,
+    availableFolders: List<String>,
+    selectedFolder: String,
     favoriteIds: Set<String>,
-    activeQuality: VideoQuality,
-    onSelectCategory: (AerialCategory) -> Unit,
-    onStartScreensaver: (List<AerialAsset>, Boolean) -> Unit,
-    onPlayAsset: (AerialAsset, List<AerialAsset>) -> Unit,
+    onSelectFolder: (String) -> Unit,
+    onPickUsbFolder: () -> Unit,
+    onPickVideoFiles: () -> Unit,
+    onAddVideoUrl: () -> Unit,
+    onStartScreensaver: (List<UsbVideoItem>, Boolean) -> Unit,
+    onPlayVideo: (UsbVideoItem, List<UsbVideoItem>) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onRetry: () -> Unit,
+    onRescan: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val allAssets = (catalogState as? AerialCatalogState.Success)?.assets.orEmpty()
-    var spotlightAsset by remember { mutableStateOf<AerialAsset?>(null) }
+    val allVideos = (libraryState as? UsbLibraryState.Ready)?.videos.orEmpty()
+    var spotlightVideo by remember { mutableStateOf<UsbVideoItem?>(null) }
     val primaryCtaFocus = remember { FocusRequester() }
 
-    LaunchedEffect(allAssets.isNotEmpty()) {
-        if (allAssets.isNotEmpty()) {
-            runCatching { primaryCtaFocus.requestFocus() }
-        }
+    LaunchedEffect(allVideos.isNotEmpty()) {
+        runCatching { primaryCtaFocus.requestFocus() }
     }
 
     LazyVerticalGrid(
@@ -120,10 +124,10 @@ fun ExploreScreen(
                         color = SoftMist
                     )
                     Text(
-                        text = if (allAssets.isNotEmpty()) {
-                            "${filteredAssets.size} of ${allAssets.size} Apple Aerial streams"
+                        text = if (allVideos.isNotEmpty()) {
+                            "${filteredVideos.size} of ${allVideos.size} USB videos ready"
                         } else {
-                            "Apple TV Aerials for Android TV"
+                            "Offline USB Video Screensaver for Android TV"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MutedCloud
@@ -149,7 +153,7 @@ fun ExploreScreen(
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = SlateGlass,
-                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.4f))
+                        border = BorderStroke(1.dp, GlacierIce.copy(alpha = 0.35f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -157,13 +161,13 @@ fun ExploreScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
+                                imageVector = Icons.Rounded.Usb,
                                 contentDescription = null,
-                                tint = ChampagneGold,
-                                modifier = Modifier.size(15.dp)
+                                tint = GlacierIce,
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = activeQuality.badge,
+                                text = "LOCAL USB",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SoftMist
                             )
@@ -174,88 +178,82 @@ fun ExploreScreen(
         }
 
         item(span = { GridItemSpan(maxLineSpan) }) {
-            TvHeroBanner(
-                spotlightAsset = spotlightAsset,
-                enabled = allAssets.isNotEmpty(),
+            UsbHeroBanner(
+                spotlightVideo = spotlightVideo,
+                hasVideos = allVideos.isNotEmpty(),
                 primaryCtaFocus = primaryCtaFocus,
                 onStart = {
-                    val target = spotlightAsset
-                    if (target != null && filteredAssets.any { it.id == target.id }) {
-                        onPlayAsset(target, filteredAssets)
+                    val target = spotlightVideo
+                    if (target != null && filteredVideos.any { it.id == target.id }) {
+                        onPlayVideo(target, filteredVideos)
+                    } else if (allVideos.isNotEmpty()) {
+                        onStartScreensaver(filteredVideos.ifEmpty { allVideos }, false)
                     } else {
-                        onStartScreensaver(filteredAssets.ifEmpty { allAssets }, false)
+                        onPickUsbFolder()
                     }
                 },
-                onShuffle = { onStartScreensaver(filteredAssets.ifEmpty { allAssets }, true) }
+                onShuffle = { onStartScreensaver(filteredVideos.ifEmpty { allVideos }, true) },
+                onPickUsbFolder = onPickUsbFolder,
+                onPickVideoFiles = onPickVideoFiles,
+                onAddVideoUrl = onAddVideoUrl
             )
         }
 
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)
-            ) {
-                items(AerialCategory.entries) { category ->
-                    CategoryFilterPill(
-                        category = category,
-                        selected = category == selectedCategory,
-                        onClick = {
-                            spotlightAsset = null
-                            onSelectCategory(category)
-                        }
-                    )
+        if (availableFolders.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)
+                ) {
+                    items(availableFolders) { folder ->
+                        FolderFilterPill(
+                            label = folder,
+                            selected = folder == selectedFolder,
+                            onClick = {
+                                spotlightVideo = null
+                                onSelectFolder(folder)
+                            }
+                        )
+                    }
                 }
             }
         }
 
-        when (catalogState) {
-            is AerialCatalogState.Loading -> {
+        when (libraryState) {
+            is UsbLibraryState.Empty -> {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    CatalogLoadingView()
-                }
-            }
-            is AerialCatalogState.Error -> {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    CatalogErrorView(
-                        message = catalogState.message,
-                        onRetry = onRetry
+                    EmptyUsbLibraryCard(
+                        onPickUsbFolder = onPickUsbFolder,
+                        onPickVideoFiles = onPickVideoFiles
                     )
                 }
             }
-            is AerialCatalogState.Success -> {
-                if (filteredAssets.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp),
-                            color = CharcoalMist,
-                            border = BorderStroke(1.dp, BorderHairline)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "No aerials in this category",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = SoftMist
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    items(
-                        items = filteredAssets,
-                        key = { it.id }
-                    ) { asset ->
-                        TvAerialCard(
-                            asset = asset,
-                            isFavorite = asset.id in favoriteIds,
-                            onPlayClick = { onPlayAsset(asset, filteredAssets) },
-                            onFavoriteClick = { onToggleFavorite(asset.id) },
-                            onFocused = { spotlightAsset = asset }
-                        )
-                    }
+            is UsbLibraryState.Scanning -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    LibraryLoadingView()
+                }
+            }
+            is UsbLibraryState.Error -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    LibraryErrorView(
+                        message = libraryState.message,
+                        onRetry = onRescan,
+                        onSelectFolder = onPickUsbFolder
+                    )
+                }
+            }
+            is UsbLibraryState.Ready -> {
+                items(
+                    items = filteredVideos,
+                    key = { it.id }
+                ) { video ->
+                    TvVideoCard(
+                        video = video,
+                        isFavorite = video.id in favoriteIds,
+                        onPlayClick = { onPlayVideo(video, filteredVideos) },
+                        onFavoriteClick = { onToggleFavorite(video.id) },
+                        onFocused = { spotlightVideo = video }
+                    )
                 }
             }
         }
@@ -267,18 +265,21 @@ fun ExploreScreen(
 }
 
 @Composable
-private fun TvHeroBanner(
-    spotlightAsset: AerialAsset?,
-    enabled: Boolean,
+private fun UsbHeroBanner(
+    spotlightVideo: UsbVideoItem?,
+    hasVideos: Boolean,
     primaryCtaFocus: FocusRequester,
     onStart: () -> Unit,
-    onShuffle: () -> Unit
+    onShuffle: () -> Unit,
+    onPickUsbFolder: () -> Unit,
+    onPickVideoFiles: () -> Unit,
+    onAddVideoUrl: () -> Unit
 ) {
-    val badgeText = spotlightAsset?.category?.displayName?.uppercase()
-        ?: stringResource(R.string.hero_badge)
-    val headlineText = spotlightAsset?.title ?: stringResource(R.string.hero_title)
-    val subtitleText = spotlightAsset?.captionAtSeconds(0L)
-        ?: stringResource(R.string.hero_subtitle)
+    val badgeText = spotlightVideo?.extensionBadge ?: stringResource(R.string.hero_badge)
+    val headlineText = spotlightVideo?.title ?: stringResource(R.string.hero_title)
+    val subtitleText = spotlightVideo?.let {
+        listOfNotNull(it.folderName, it.formattedSize.takeIf { s -> s.isNotBlank() }).joinToString("  ·  ")
+    } ?: stringResource(R.string.hero_subtitle)
 
     Box(
         modifier = Modifier
@@ -329,14 +330,14 @@ private fun TvHeroBanner(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
-                spotlightAsset?.availableQualityBadges?.forEach { quality ->
+                if (spotlightVideo != null && spotlightVideo.formattedSize.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = ObsidianVoid.copy(alpha = 0.65f),
                         border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.4f))
                     ) {
                         Text(
-                            text = quality,
+                            text = spotlightVideo.formattedSize,
                             style = MaterialTheme.typography.labelSmall,
                             color = ChampagneGold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -376,73 +377,206 @@ private fun TvHeroBanner(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val btnShape = RoundedCornerShape(50)
-                    Button(
-                        onClick = onStart,
-                        enabled = enabled,
-                        shape = btnShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GlacierIce,
-                            contentColor = ObsidianVoid,
-                            disabledContainerColor = SlateGlass,
-                            disabledContentColor = MutedCloud
-                        ),
-                        modifier = Modifier
-                            .focusRequester(primaryCtaFocus)
-                            .minimumInteractiveComponentSize()
-                            .tvFocusScale(
-                                shape = btnShape,
-                                focusedBorderColor = SoftMist,
-                                unfocusedBorderColor = Color.Transparent,
-                                scaleFocused = 1.07f
+                    if (hasVideos) {
+                        Button(
+                            onClick = onStart,
+                            shape = btnShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GlacierIce,
+                                contentColor = ObsidianVoid
+                            ),
+                            modifier = Modifier
+                                .focusRequester(primaryCtaFocus)
+                                .minimumInteractiveComponentSize()
+                                .tvFocusScale(
+                                    shape = btnShape,
+                                    focusedBorderColor = SoftMist,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    scaleFocused = 1.07f
+                                )
+                                .testTag("start_screensaver_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
-                            .testTag("start_screensaver_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (spotlightAsset != null) "Play Aerial" else stringResource(R.string.action_start_screensaver)
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onShuffle,
-                        enabled = enabled,
-                        shape = btnShape,
-                        border = BorderStroke(
-                            1.dp,
-                            if (enabled) SoftMist.copy(alpha = 0.45f) else BorderHairline
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = ObsidianVoid.copy(alpha = 0.55f),
-                            contentColor = SoftMist,
-                            disabledContentColor = MutedCloud
-                        ),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .tvFocusScale(
-                                shape = btnShape,
-                                focusedBorderColor = GlacierIce,
-                                unfocusedBorderColor = Color.Transparent,
-                                scaleFocused = 1.07f
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (spotlightVideo != null) "Play Video" else stringResource(R.string.action_start_screensaver)
                             )
-                            .testTag("shuffle_screensaver_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Shuffle,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = stringResource(R.string.action_shuffle_play))
+                        }
+                        OutlinedButton(
+                            onClick = onShuffle,
+                            shape = btnShape,
+                            border = BorderStroke(1.dp, SoftMist.copy(alpha = 0.45f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = ObsidianVoid.copy(alpha = 0.55f),
+                                contentColor = SoftMist
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .tvFocusScale(
+                                    shape = btnShape,
+                                    focusedBorderColor = GlacierIce,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    scaleFocused = 1.07f
+                                )
+                                .testTag("shuffle_screensaver_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Shuffle,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(R.string.action_shuffle_play))
+                        }
+                    } else {
+                        Button(
+                            onClick = onPickUsbFolder,
+                            shape = btnShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GlacierIce,
+                                contentColor = ObsidianVoid
+                            ),
+                            modifier = Modifier
+                                .focusRequester(primaryCtaFocus)
+                                .minimumInteractiveComponentSize()
+                                .tvFocusScale(
+                                    shape = btnShape,
+                                    focusedBorderColor = SoftMist,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    scaleFocused = 1.07f
+                                )
+                                .testTag("select_usb_folder_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FolderOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(R.string.action_select_usb_folder))
+                        }
+                        OutlinedButton(
+                            onClick = onPickVideoFiles,
+                            shape = btnShape,
+                            border = BorderStroke(1.dp, SoftMist.copy(alpha = 0.45f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = ObsidianVoid.copy(alpha = 0.55f),
+                                contentColor = SoftMist
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .tvFocusScale(
+                                    shape = btnShape,
+                                    focusedBorderColor = GlacierIce,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    scaleFocused = 1.07f
+                                )
+                                .testTag("add_video_files_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(R.string.action_add_videos))
+                        }
+                        OutlinedButton(
+                            onClick = onAddVideoUrl,
+                            shape = btnShape,
+                            border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = ObsidianVoid.copy(alpha = 0.55f),
+                                contentColor = ChampagneGold
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .tvFocusScale(
+                                    shape = btnShape,
+                                    focusedBorderColor = ChampagneGold,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    scaleFocused = 1.07f
+                                )
+                                .testTag("add_video_url_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Link,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(R.string.action_add_url))
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyUsbLibraryCard(
+    onPickUsbFolder: () -> Unit,
+    onPickVideoFiles: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = CharcoalMist,
+        border = BorderStroke(1.dp, BorderHairline)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp, vertical = 28.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(SlateGlass),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Usb,
+                    contentDescription = null,
+                    tint = GlacierIce,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.empty_usb_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = SoftMist,
+                    textAlign = TextAlign.Start
+                )
+                Text(
+                    text = stringResource(R.string.empty_usb_subtitle),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MutedCloud,
+                    textAlign = TextAlign.Start
+                )
+                Text(
+                    text = "Supports MP4, MOV, MKV, WEBM, M4V, AVI, and TS files directly from USB.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ChampagneGold.copy(alpha = 0.9f)
+                )
             }
         }
     }

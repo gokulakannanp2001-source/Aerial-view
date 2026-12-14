@@ -1,44 +1,36 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.model.AerialAsset
-import com.example.data.model.AerialCatalogState
-import com.example.data.model.AerialCategory
-import com.example.data.model.AerialSettings
-import com.example.data.model.VideoQuality
+import com.example.data.local.UsbVideoScanner
+import com.example.data.model.ScreensaverSettings
+import com.example.data.model.UsbLibraryState
+import com.example.data.model.UsbVideoItem
 import com.example.data.preferences.AerialPreferencesRepository
-import com.example.data.remote.AppleAerialFeedClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class ScreensaverSession(
-    val playlist: List<AerialAsset>,
+    val playlist: List<UsbVideoItem>,
     val startIndex: Int
 )
 
 class AerialViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val feedClient = AppleAerialFeedClient()
+    private val scanner = UsbVideoScanner(application.applicationContext)
     private val preferences = AerialPreferencesRepository(application.applicationContext)
 
-    private val _catalogState = MutableStateFlow<AerialCatalogState>(AerialCatalogState.Loading)
-    val catalogState: StateFlow<AerialCatalogState> = _catalogState.asStateFlow()
-
-    private val _selectedCategory = MutableStateFlow(AerialCategory.ALL)
-    val selectedCategory: StateFlow<AerialCategory> = _selectedCategory.asStateFlow()
-
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
-
-    private val _activeSession = MutableStateFlow<ScreensaverSession?>(null)
-    val activeSession: StateFlow<ScreensaverSession?> = _activeSession.asStateFlow()
+    private val _libraryState = MutableStateFlow<UsbLibraryState>(UsbLibraryState.Empty)
+    val libraryState: StateFlow<UsbLibraryState> = _libraryState.asStateFlow()
 
     val favoriteIds: StateFlow<Set<String>> = preferences.favoriteIds.stateIn(
         scope = viewModelScope,
@@ -46,29 +38,50 @@ class AerialViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = emptySet()
     )
 
-    val settings: StateFlow<AerialSettings> = preferences.settings.stateIn(
+    val settings: StateFlow<ScreensaverSettings> = preferences.settings.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = AerialSettings()
+        initialValue = ScreensaverSettings()
     )
 
-    val filteredAssets: StateFlow<List<AerialAsset>> = combine(
-        _catalogState,
-        _selectedCategory,
-        _searchQuery
-    ) { state, category, query ->
-        if (state !is AerialCatalogState.Success) {
+    val selectedFolder: StateFlow<String> = settings
+        .map { it.selectedFolder.ifBlank { ALL_FOLDERS } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = ALL_FOLDERS
+        )
+
+    private val _activeSession = MutableStateFlow<ScreensaverSession?>(null)
+    val activeSession: StateFlow<ScreensaverSession?> = _activeSession.asStateFlow()
+
+    val hasConfiguredSource: StateFlow<Boolean> = combine(
+        preferences.usbTreeUri,
+        preferences.individualVideoUris,
+        preferences.customUrlVideos
+    ) { tree, files, urls ->
+        !tree.isNullOrBlank() || files.isNotEmpty() || urls.isNotEmpty()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false
+    )
+
+    val customUrlCount: StateFlow<Int> = combine(
+        preferences.customUrlVideos,
+        _libraryState
+    ) { urls, _ -> urls.size }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = 0
+    )
+
+    val availableFolders: StateFlow<List<String>> = _libraryState.map { state ->
+        if (state !is UsbLibraryState.Ready) {
             emptyList()
         } else {
-            val q = query.trim().lowercase()
-            state.assets.filter { asset ->
-                val matchesCategory = category == AerialCategory.ALL || asset.category == category
-                val matchesQuery = q.isEmpty() ||
-                    asset.title.lowercase().contains(q) ||
-                    asset.category.displayName.lowercase().contains(q) ||
-                    asset.pointsOfInterest.values.any { it.lowercase().contains(q) }
-                matchesCategory && matchesQuery
-            }
+            val folders = state.videos.map { it.folderName }.distinct().sorted()
+            listOf(ALL_FOLDERS) + folders
         }
     }.stateIn(
         scope = viewModelScope,
@@ -76,12 +89,29 @@ class AerialViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = emptyList()
     )
 
-    val favoriteAssets: StateFlow<List<AerialAsset>> = combine(
-        _catalogState,
+    val filteredVideos: StateFlow<List<UsbVideoItem>> = combine(
+        _libraryState,
+        selectedFolder
+    ) { state, folder ->
+        if (state !is UsbLibraryState.Ready) {
+            emptyList()
+        } else if (folder == ALL_FOLDERS) {
+            state.videos
+        } else {
+            state.videos.filter { it.folderName == folder }.ifEmpty { state.videos }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList()
+    )
+
+    val favoriteVideos: StateFlow<List<UsbVideoItem>> = combine(
+        _libraryState,
         favoriteIds
     ) { state, ids ->
-        if (state !is AerialCatalogState.Success) emptyList()
-        else state.assets.filter { it.id in ids }
+        if (state !is UsbLibraryState.Ready) emptyList()
+        else state.videos.filter { it.id in ids }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -89,50 +119,115 @@ class AerialViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     init {
-        refreshCatalog()
+        rescanUsbLibrary()
     }
 
-    fun refreshCatalog() {
+    fun onUsbFolderSelected(uri: Uri) {
         viewModelScope.launch {
-            _catalogState.value = AerialCatalogState.Loading
-            feedClient.fetchCatalog()
-                .onSuccess { assets ->
-                    _catalogState.value = AerialCatalogState.Success(
-                        assets = assets,
-                        lastUpdatedEpochMs = System.currentTimeMillis()
-                    )
-                }
-                .onFailure { error ->
-                    _catalogState.value = AerialCatalogState.Error(
-                        message = error.localizedMessage ?: "Failed to load Apple Aerial catalog"
-                    )
-                }
+            preferences.setUsbTreeUri(uri.toString())
+            preferences.setSelectedFolder(ALL_FOLDERS)
+            rescanUsbLibrary()
         }
     }
 
-    fun selectCategory(category: AerialCategory) {
-        _selectedCategory.value = category
-    }
-
-    fun updateSearchQuery(query: String) {
-        _searchQuery.value = query
-    }
-
-    fun toggleFavorite(assetId: String) {
+    fun onVideoFilesSelected(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
-            preferences.toggleFavorite(assetId)
+            preferences.addIndividualVideoUris(uris.map { it.toString() })
+            rescanUsbLibrary()
         }
     }
 
-    fun startScreensaverFromAsset(asset: AerialAsset, sourceList: List<AerialAsset>) {
-        if (sourceList.isEmpty()) return
-        val index = sourceList.indexOfFirst { it.id == asset.id }.coerceAtLeast(0)
-        _activeSession.value = ScreensaverSession(playlist = sourceList, startIndex = index)
+    fun addVideoUrl(rawUrl: String, customTitle: String) {
+        viewModelScope.launch {
+            preferences.addCustomVideoUrl(rawUrl, customTitle)
+            rescanUsbLibrary()
+        }
     }
 
-    fun startScreensaver(sourceList: List<AerialAsset>, shuffle: Boolean) {
+    fun clearCustomUrls() {
+        viewModelScope.launch {
+            preferences.clearCustomVideoUrls()
+            rescanUsbLibrary()
+        }
+    }
+
+    fun clearUsbSources() {
+        viewModelScope.launch {
+            preferences.clearAllSources()
+            preferences.setSelectedFolder(ALL_FOLDERS)
+            _libraryState.value = UsbLibraryState.Empty
+        }
+    }
+
+    fun rescanUsbLibrary() {
+        viewModelScope.launch {
+            val treeUri = preferences.usbTreeUri.first()
+            val fileUris = preferences.individualVideoUris.first()
+            val urlVideos = preferences.customUrlVideos.first()
+            if (treeUri.isNullOrBlank() && fileUris.isEmpty() && urlVideos.isEmpty()) {
+                _libraryState.value = UsbLibraryState.Empty
+                return@launch
+            }
+
+            _libraryState.value = UsbLibraryState.Scanning
+            val localVideos = if (!treeUri.isNullOrBlank() || fileUris.isNotEmpty()) {
+                scanner.scanSources(treeUri, fileUris).getOrElse { error ->
+                    if (urlVideos.isEmpty()) {
+                        _libraryState.value = UsbLibraryState.Error(
+                            error.localizedMessage ?: "Unable to read the selected USB drive folder."
+                        )
+                        return@launch
+                    } else {
+                        emptyList()
+                    }
+                }
+            } else {
+                emptyList()
+            }
+
+            val combined = (localVideos + urlVideos).distinctBy { it.uriString }
+            if (combined.isEmpty()) {
+                _libraryState.value = UsbLibraryState.Error(
+                    "No supported video files (.mp4, .mov, .mkv, .webm) found in the selected USB source."
+                )
+            } else {
+                val label = combined.firstOrNull()?.folderName ?: "Library"
+                _libraryState.value = UsbLibraryState.Ready(
+                    videos = combined,
+                    folderLabel = label
+                )
+            }
+        }
+    }
+
+    fun selectFolder(folder: String) {
+        viewModelScope.launch {
+            preferences.setSelectedFolder(folder)
+        }
+    }
+
+    fun toggleFavorite(videoId: String) {
+        viewModelScope.launch {
+            preferences.toggleFavorite(videoId)
+        }
+    }
+
+    fun startScreensaverFromVideo(video: UsbVideoItem, sourceList: List<UsbVideoItem>) {
         if (sourceList.isEmpty()) return
-        val playlist = if (shuffle) sourceList.shuffled() else sourceList
+        val shouldShuffle = settings.value.autoShuffle
+        val playlist = if (shouldShuffle) {
+            listOf(video) + sourceList.filterNot { it.id == video.id }.shuffled()
+        } else {
+            sourceList
+        }
+        val index = if (shouldShuffle) 0 else sourceList.indexOfFirst { it.id == video.id }.coerceAtLeast(0)
+        _activeSession.value = ScreensaverSession(playlist = playlist, startIndex = index)
+    }
+
+    fun startScreensaver(sourceList: List<UsbVideoItem>, shuffle: Boolean) {
+        if (sourceList.isEmpty()) return
+        val playlist = if (shuffle || settings.value.autoShuffle) sourceList.shuffled() else sourceList
         _activeSession.value = ScreensaverSession(playlist = playlist, startIndex = 0)
     }
 
@@ -140,12 +235,12 @@ class AerialViewModel(application: Application) : AndroidViewModel(application) 
         _activeSession.value = null
     }
 
-    fun setQuality(quality: VideoQuality) {
-        viewModelScope.launch { preferences.setQuality(quality) }
-    }
-
     fun setAutoShuffle(enabled: Boolean) {
         viewModelScope.launch { preferences.setAutoShuffle(enabled) }
+    }
+
+    fun setPlayFavoritesOnly(enabled: Boolean) {
+        viewModelScope.launch { preferences.setPlayFavoritesOnly(enabled) }
     }
 
     fun setLoopCurrent(enabled: Boolean) {
@@ -160,11 +255,19 @@ class AerialViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { preferences.setShowDate(enabled) }
     }
 
-    fun setShowLocationCaptions(enabled: Boolean) {
-        viewModelScope.launch { preferences.setShowLocationCaptions(enabled) }
+    fun setShowVideoTitle(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowVideoTitle(enabled) }
     }
 
     fun setOledDrift(enabled: Boolean) {
         viewModelScope.launch { preferences.setOledDrift(enabled) }
+    }
+
+    fun setEnableHdrColorMode(enabled: Boolean) {
+        viewModelScope.launch { preferences.setEnableHdrColorMode(enabled) }
+    }
+
+    companion object {
+        const val ALL_FOLDERS = "All"
     }
 }

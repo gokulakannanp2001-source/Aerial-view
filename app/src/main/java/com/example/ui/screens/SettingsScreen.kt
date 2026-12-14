@@ -18,10 +18,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Tv
@@ -46,8 +51,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.model.AerialSettings
-import com.example.data.model.VideoQuality
+import com.example.data.model.ScreensaverSettings
+import com.example.ui.components.FolderFilterPill
 import com.example.ui.components.tvFocusScale
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.ChampagneGold
@@ -58,25 +63,39 @@ import com.example.ui.theme.MutedCloud
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SlateGlass
 import com.example.ui.theme.SoftMist
+import com.example.ui.theme.SoftRose
 
 @Composable
 fun SettingsScreen(
-    settings: AerialSettings,
-    onQualityChange: (VideoQuality) -> Unit,
+    settings: ScreensaverSettings,
+    hasSource: Boolean,
+    customUrlCount: Int,
+    availableFolders: List<String>,
+    selectedFolder: String,
+    activeVideoCount: Int,
+    onSelectFolder: (String) -> Unit,
+    onPickUsbFolder: () -> Unit,
+    onPickVideoFiles: () -> Unit,
+    onAddVideoUrl: () -> Unit,
+    onClearUrls: () -> Unit,
+    onRescanUsb: () -> Unit,
+    onClearSource: () -> Unit,
     onAutoShuffleChange: (Boolean) -> Unit,
+    onPlayFavoritesOnlyChange: (Boolean) -> Unit,
     onLoopCurrentChange: (Boolean) -> Unit,
     onShowClockChange: (Boolean) -> Unit,
     onShowDateChange: (Boolean) -> Unit,
-    onShowLocationCaptionsChange: (Boolean) -> Unit,
+    onShowVideoTitleChange: (Boolean) -> Unit,
     onOledDriftChange: (Boolean) -> Unit,
-    onRefreshFeed: () -> Unit,
+    onEnableHdrColorModeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val btnShape = RoundedCornerShape(50)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 22.dp),
+        contentPadding = PaddingValues(horizontal = 36.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {
@@ -87,10 +106,213 @@ fun SettingsScreen(
                     color = SoftMist
                 )
                 Text(
-                    text = "Use your TV remote D-pad to customize playback, overlays, and system screensaver",
+                    text = "Manage your USB video source, overlays, and Android TV system screensaver",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MutedCloud
                 )
+            }
+        }
+
+        item {
+            SectionTitle(text = stringResource(R.string.settings_source_section))
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = CharcoalMist,
+                border = BorderStroke(1.dp, BorderHairline)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = if (hasSource) {
+                            "USB source connected. You can pick a different folder, add individual videos, rescan after copying new files, or disconnect."
+                        } else {
+                            "No USB folder or videos selected yet. Plug in your USB drive and select a source below."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MutedCloud
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = onPickUsbFolder,
+                            shape = btnShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GlacierIce,
+                                contentColor = ObsidianVoid
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .tvFocusScale(
+                                    shape = btnShape,
+                                    focusedBorderColor = SoftMist,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    scaleFocused = 1.06f
+                                )
+                                .testTag("settings_select_usb_folder")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FolderOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(R.string.action_select_usb_folder))
+                        }
+
+                        OutlinedButton(
+                            onClick = onPickVideoFiles,
+                            shape = btnShape,
+                            border = BorderStroke(1.dp, BorderHairline),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftMist),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .tvFocusScale(
+                                    shape = btnShape,
+                                    focusedBorderColor = GlacierIce,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    scaleFocused = 1.06f
+                                )
+                                .testTag("settings_add_video_files")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = stringResource(R.string.action_add_videos))
+                        }
+
+                        OutlinedButton(
+                            onClick = onAddVideoUrl,
+                            shape = btnShape,
+                            border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ChampagneGold),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .tvFocusScale(
+                                    shape = btnShape,
+                                    focusedBorderColor = ChampagneGold,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    scaleFocused = 1.06f
+                                )
+                                .testTag("settings_add_video_url")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Link,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = stringResource(R.string.action_add_url))
+                        }
+                    }
+
+                    if (hasSource || customUrlCount > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (customUrlCount > 0) {
+                                OutlinedButton(
+                                    onClick = onClearUrls,
+                                    shape = btnShape,
+                                    border = BorderStroke(1.dp, BorderHairline),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftMist),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .tvFocusScale(
+                                            shape = btnShape,
+                                            focusedBorderColor = GlacierIce,
+                                            unfocusedBorderColor = Color.Transparent,
+                                            scaleFocused = 1.06f
+                                        )
+                                        .testTag("clear_urls_button")
+                                ) {
+                                    Text(text = "${stringResource(R.string.action_clear_urls)} ($customUrlCount)")
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onRescanUsb,
+                                shape = btnShape,
+                                border = BorderStroke(1.dp, BorderHairline),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftMist),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .tvFocusScale(
+                                        shape = btnShape,
+                                        focusedBorderColor = GlacierIce,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        scaleFocused = 1.06f
+                                    )
+                                    .testTag("rescan_usb_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(text = stringResource(R.string.action_rescan_usb))
+                            }
+
+                            OutlinedButton(
+                                onClick = onClearSource,
+                                shape = btnShape,
+                                border = BorderStroke(1.dp, SoftRose.copy(alpha = 0.5f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftRose),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .tvFocusScale(
+                                        shape = btnShape,
+                                        focusedBorderColor = SoftRose,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        scaleFocused = 1.06f
+                                    )
+                                    .testTag("disconnect_usb_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(text = stringResource(R.string.action_clear_source))
+                            }
+                        }
+                    }
+
+                    if (availableFolders.isNotEmpty()) {
+                        HorizontalDivider(color = BorderHairline.copy(alpha = 0.6f))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Active Screensaver Folder ($activeVideoCount videos · ${if (settings.autoShuffle) "Shuffled" else "In order"})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = GlacierIce
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(vertical = 2.dp)
+                            ) {
+                                items(availableFolders) { folder ->
+                                    FolderFilterPill(
+                                        label = folder,
+                                        selected = folder == selectedFolder,
+                                        onClick = { onSelectFolder(folder) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -135,7 +357,6 @@ fun SettingsScreen(
                             color = MutedCloud
                         )
                     }
-                    val btnShape = RoundedCornerShape(50)
                     Button(
                         onClick = {
                             val intent = Intent(Settings.ACTION_DREAM_SETTINGS)
@@ -178,62 +399,6 @@ fun SettingsScreen(
         }
 
         item {
-            SectionTitle(text = stringResource(R.string.settings_quality_title))
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                VideoQuality.entries.forEach { quality ->
-                    val selected = settings.quality == quality
-                    val cardShape = RoundedCornerShape(18.dp)
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .tvFocusScale(
-                                shape = cardShape,
-                                focusedBorderColor = GlacierIce,
-                                unfocusedBorderColor = if (selected) GlacierIce.copy(alpha = 0.7f) else BorderHairline,
-                                scaleFocused = 1.04f
-                            )
-                            .clip(cardShape)
-                            .focusable()
-                            .clickable { onQualityChange(quality) }
-                            .testTag("quality_option_${quality.name.lowercase()}"),
-                        shape = cardShape,
-                        color = if (selected) GlacierDeep else CharcoalMist
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = quality.displayName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (selected) GlacierIce else SoftMist
-                                )
-                                Text(
-                                    text = quality.badge,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MutedCloud
-                                )
-                            }
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = "Selected",
-                                    tint = GlacierIce
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
@@ -249,10 +414,18 @@ fun SettingsScreen(
                         Column {
                             SettingToggleRow(
                                 title = stringResource(R.string.settings_shuffle_title),
-                                subtitle = stringResource(R.string.settings_shuffle_subtitle),
+                                subtitle = "Shuffle all videos in '$selectedFolder' each time screensaver starts",
                                 checked = settings.autoShuffle,
                                 onCheckedChange = onAutoShuffleChange,
                                 testTag = "toggle_auto_shuffle"
+                            )
+                            HorizontalDivider(color = BorderHairline.copy(alpha = 0.6f))
+                            SettingToggleRow(
+                                title = "Play Favorites Only",
+                                subtitle = "Limit rotation to starred videos instead of the whole folder",
+                                checked = settings.playFavoritesOnly,
+                                onCheckedChange = onPlayFavoritesOnlyChange,
+                                testTag = "toggle_favorites_only"
                             )
                             HorizontalDivider(color = BorderHairline.copy(alpha = 0.6f))
                             SettingToggleRow(
@@ -261,6 +434,14 @@ fun SettingsScreen(
                                 checked = settings.loopCurrent,
                                 onCheckedChange = onLoopCurrentChange,
                                 testTag = "toggle_loop_current"
+                            )
+                            HorizontalDivider(color = BorderHairline.copy(alpha = 0.6f))
+                            SettingToggleRow(
+                                title = stringResource(R.string.settings_hdr_title),
+                                subtitle = stringResource(R.string.settings_hdr_subtitle),
+                                checked = settings.enableHdrColorMode,
+                                onCheckedChange = onEnableHdrColorModeChange,
+                                testTag = "toggle_hdr_color_mode"
                             )
                         }
                     }
@@ -293,11 +474,11 @@ fun SettingsScreen(
                             )
                             HorizontalDivider(color = BorderHairline.copy(alpha = 0.6f))
                             SettingToggleRow(
-                                title = stringResource(R.string.settings_poi_title),
-                                subtitle = stringResource(R.string.settings_poi_subtitle),
-                                checked = settings.showLocationCaptions,
-                                onCheckedChange = onShowLocationCaptionsChange,
-                                testTag = "toggle_show_poi"
+                                title = stringResource(R.string.settings_title_title),
+                                subtitle = stringResource(R.string.settings_title_subtitle),
+                                checked = settings.showVideoTitle,
+                                onCheckedChange = onShowVideoTitleChange,
+                                testTag = "toggle_show_video_title"
                             )
                             HorizontalDivider(color = BorderHairline.copy(alpha = 0.6f))
                             SettingToggleRow(
@@ -338,30 +519,6 @@ fun SettingsScreen(
                         color = MutedCloud,
                         modifier = Modifier.weight(1f)
                     )
-                    val btnShape = RoundedCornerShape(50)
-                    OutlinedButton(
-                        onClick = onRefreshFeed,
-                        shape = btnShape,
-                        border = BorderStroke(1.dp, BorderHairline),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = SoftMist),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .tvFocusScale(
-                                shape = btnShape,
-                                focusedBorderColor = GlacierIce,
-                                unfocusedBorderColor = Color.Transparent,
-                                scaleFocused = 1.07f
-                            )
-                            .testTag("refresh_feed_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = stringResource(R.string.action_refresh_feed))
-                    }
                 }
             }
         }

@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -76,6 +79,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -84,9 +88,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
-import com.example.data.model.AerialAsset
-import com.example.data.model.AerialSettings
-import com.example.data.model.VideoQuality
+import com.example.data.model.ScreensaverSettings
+import com.example.data.model.UsbVideoItem
 import com.example.data.model.supportsHdrPlayback
 import com.example.ui.components.tvFocusScale
 import com.example.ui.theme.BorderHairline
@@ -107,9 +110,9 @@ import kotlin.math.sin
 @OptIn(UnstableApi::class)
 @Composable
 fun FullscreenScreensaver(
-    playlist: List<AerialAsset>,
+    playlist: List<UsbVideoItem>,
     startIndex: Int,
-    settings: AerialSettings,
+    settings: ScreensaverSettings,
     favoriteIds: Set<String>,
     onToggleFavorite: (String) -> Unit,
     onExit: () -> Unit
@@ -128,35 +131,35 @@ fun FullscreenScreensaver(
     var errorText by remember { mutableStateOf<String?>(null) }
     var showControls by remember { mutableStateOf(true) }
     var controlsTouchTick by remember { mutableIntStateOf(0) }
-    var currentCaption by remember { mutableStateOf<String?>(null) }
 
     var currentTimeText by remember { mutableStateOf("") }
     var currentDateText by remember { mutableStateOf("") }
     var driftOffset by remember { mutableStateOf(IntOffset.Zero) }
 
-    val currentAsset = playlist.getOrNull(currentIndex)
+    val currentVideo = playlist.getOrNull(currentIndex)
 
     LaunchedEffect(Unit) {
         runCatching { rootFocusRequester.requestFocus() }
     }
 
-    val hdrSupported = remember(context) { context.supportsHdrPlayback() }
-    val useHdrColorMode = settings.quality == VideoQuality.UHD_4K_HDR && hdrSupported
+    val useHdrColorMode = remember(context, settings.enableHdrColorMode) {
+        settings.enableHdrColorMode && context.supportsHdrPlayback()
+    }
 
     DisposableEffect(useHdrColorMode) {
         val activity = context as? Activity
         val window = activity?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val previousColorMode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        val previousColorMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             window?.colorMode
         } else {
             null
         }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             window?.colorMode = if (useHdrColorMode) {
-                android.content.pm.ActivityInfo.COLOR_MODE_HDR
+                ActivityInfo.COLOR_MODE_HDR
             } else {
-                android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
+                ActivityInfo.COLOR_MODE_DEFAULT
             }
         }
         val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
@@ -166,26 +169,27 @@ fun FullscreenScreensaver(
 
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && previousColorMode != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && previousColorMode != null) {
                 window?.colorMode = previousColorMode
             }
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
-    val exoPlayer = remember(playlist, settings.quality, settings.loopCurrent, hdrSupported) {
+    val exoPlayer = remember(playlist, settings.loopCurrent) {
         ExoPlayer.Builder(context).build().apply {
             volume = 0f
-            videoScalingMode = androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
             repeatMode = if (settings.loopCurrent) {
                 Player.REPEAT_MODE_ONE
             } else {
                 Player.REPEAT_MODE_ALL
             }
-            val mediaItems = playlist.mapNotNull { asset ->
-                asset.resolveStreamUrl(settings.quality, hdrSupported)?.let { url ->
-                    MediaItem.Builder().setUri(url).setMediaId(asset.id).build()
-                }
+            val mediaItems = playlist.map { video ->
+                MediaItem.Builder()
+                    .setUri(Uri.parse(video.uriString))
+                    .setMediaId(video.id)
+                    .build()
             }
             if (mediaItems.isNotEmpty()) {
                 setMediaItems(mediaItems, currentIndex.coerceIn(0, mediaItems.lastIndex), 0L)
@@ -214,12 +218,11 @@ fun FullscreenScreensaver(
                 if (idx >= 0) {
                     currentIndex = idx
                     errorText = null
-                    currentCaption = playlist[idx].captionAtSeconds(0L)
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                errorText = "Stream interrupted — press D-pad Right to skip"
+                errorText = "Unable to play this file — press D-pad Right to skip"
                 isBuffering = false
             }
         }
@@ -237,7 +240,7 @@ fun FullscreenScreensaver(
         }
     }
 
-    LaunchedEffect(currentAsset, settings.oledDrift, settings.showLocationCaptions) {
+    LaunchedEffect(settings.oledDrift) {
         val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         val dateFmt = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault())
         var tick = 0
@@ -245,13 +248,6 @@ fun FullscreenScreensaver(
             val now = Date()
             currentTimeText = timeFmt.format(now)
             currentDateText = dateFmt.format(now)
-
-            if (settings.showLocationCaptions && currentAsset != null) {
-                val posSec = (exoPlayer.currentPosition / 1000L).coerceAtLeast(0L)
-                currentCaption = currentAsset.captionAtSeconds(posSec)
-            } else {
-                currentCaption = null
-            }
 
             driftOffset = if (settings.oledDrift) {
                 val angle = tick * 0.06
@@ -297,7 +293,7 @@ fun FullscreenScreensaver(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianVoid)
+            .background(Color.Black)
             .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -362,14 +358,14 @@ fun FullscreenScreensaver(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(300.dp)
+                .height(260.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            ObsidianVoid.copy(alpha = 0.45f),
-                            ObsidianVoid.copy(alpha = 0.88f)
+                            Color.Black.copy(alpha = 0.45f),
+                            Color.Black.copy(alpha = 0.85f)
                         )
                     )
                 )
@@ -396,7 +392,7 @@ fun FullscreenScreensaver(
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = ObsidianVoid.copy(alpha = 0.85f),
+                color = Color.Black.copy(alpha = 0.85f),
                 border = BorderStroke(1.dp, BorderHairline)
             ) {
                 Text(
@@ -433,11 +429,11 @@ fun FullscreenScreensaver(
                 }
             }
 
-            if (currentAsset != null) {
+            if (settings.showVideoTitle && currentVideo != null) {
                 AnimatedContent(
-                    targetState = currentAsset.title,
+                    targetState = currentVideo.title,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "aerial_title"
+                    label = "usb_video_title"
                 ) { title ->
                     Text(
                         text = title,
@@ -447,23 +443,20 @@ fun FullscreenScreensaver(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
 
-            if (settings.showLocationCaptions && !currentCaption.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                AnimatedContent(
-                    targetState = currentCaption.orEmpty(),
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "aerial_caption"
-                ) { caption ->
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = SoftMist.copy(alpha = 0.78f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Spacer(modifier = Modifier.height(3.dp))
+                val meta = listOfNotNull(
+                    currentVideo.folderName.takeIf { it.isNotBlank() },
+                    currentVideo.extensionBadge,
+                    currentVideo.formattedSize.takeIf { it.isNotBlank() }
+                ).joinToString("  ·  ")
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = SoftMist.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -480,7 +473,7 @@ fun FullscreenScreensaver(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(ObsidianVoid.copy(alpha = 0.78f), Color.Transparent)
+                            colors = listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
                         )
                     )
                     .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -490,7 +483,7 @@ fun FullscreenScreensaver(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = ObsidianVoid.copy(alpha = 0.6f),
+                    color = Color.Black.copy(alpha = 0.6f),
                     border = BorderStroke(1.dp, BorderHairline.copy(alpha = 0.8f))
                 ) {
                     IconButton(
@@ -514,7 +507,7 @@ fun FullscreenScreensaver(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = ObsidianVoid.copy(alpha = 0.6f),
+                        color = Color.Black.copy(alpha = 0.6f),
                         border = BorderStroke(1.dp, BorderHairline.copy(alpha = 0.8f))
                     ) {
                         Text(
@@ -525,30 +518,30 @@ fun FullscreenScreensaver(
                         )
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ObsidianVoid.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.45f))
-                    ) {
-                        Text(
-                            text = settings.quality.badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ChampagneGold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                        )
-                    }
+                    if (currentVideo != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.Black.copy(alpha = 0.6f),
+                            border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = currentVideo.extensionBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ChampagneGold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
 
-                    if (currentAsset != null) {
-                        val isFav = currentAsset.id in favoriteIds
+                        val isFav = currentVideo.id in favoriteIds
                         Surface(
                             shape = CircleShape,
-                            color = ObsidianVoid.copy(alpha = 0.6f),
+                            color = Color.Black.copy(alpha = 0.6f),
                             border = BorderStroke(1.dp, BorderHairline.copy(alpha = 0.8f))
                         ) {
                             IconButton(
                                 onClick = {
                                     controlsTouchTick++
-                                    onToggleFavorite(currentAsset.id)
+                                    onToggleFavorite(currentVideo.id)
                                 },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -578,7 +571,7 @@ fun FullscreenScreensaver(
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = ObsidianVoid.copy(alpha = 0.72f),
+                color = Color.Black.copy(alpha = 0.72f),
                 border = BorderStroke(1.dp, BorderHairline.copy(alpha = 0.85f))
             ) {
                 Row(

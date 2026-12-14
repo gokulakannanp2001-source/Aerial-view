@@ -1,8 +1,11 @@
 package com.example.service
 
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.service.dreams.DreamService
 import android.util.TypedValue
 import android.view.Gravity
@@ -14,6 +17,7 @@ import android.widget.TextClock
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.core.content.res.ResourcesCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -21,11 +25,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
-import com.example.data.model.AerialAsset
-import com.example.data.model.AerialSettings
+import com.example.data.local.UsbVideoScanner
+import com.example.data.model.ScreensaverSettings
+import com.example.data.model.UsbVideoItem
 import com.example.data.model.supportsHdrPlayback
 import com.example.data.preferences.AerialPreferencesRepository
-import com.example.data.remote.AppleAerialFeedClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,12 +47,12 @@ class AerialDreamService : DreamService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var player: ExoPlayer? = null
-    private var playlist: List<AerialAsset> = emptyList()
-    private var activeSettings: AerialSettings = AerialSettings()
+    private var playlist: List<UsbVideoItem> = emptyList()
+    private var activeSettings: ScreensaverSettings = ScreensaverSettings()
     private var overlayJob: Job? = null
 
-    private var captionView: TextView? = null
     private var titleView: TextView? = null
+    private var folderView: TextView? = null
     private var overlayContainer: LinearLayout? = null
 
     override fun onAttachedToWindow() {
@@ -61,7 +65,7 @@ class AerialDreamService : DreamService() {
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
-        startAerialPlayback()
+        startUsbPlayback()
     }
 
     override fun onDreamingStopped() {
@@ -97,6 +101,7 @@ class AerialDreamService : DreamService() {
             setShutterBackgroundColor(Color.BLACK)
             setKeepContentOnPlayerReset(true)
             setBackgroundColor(Color.BLACK)
+            tag = "dream_player_view"
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -108,14 +113,14 @@ class AerialDreamService : DreamService() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 intArrayOf(
-                    Color.argb(170, 7, 9, 13),
-                    Color.argb(60, 7, 9, 13),
+                    Color.argb(175, 0, 0, 0),
+                    Color.argb(55, 0, 0, 0),
                     Color.TRANSPARENT
                 )
             )
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                dp(260),
+                dp(250),
                 Gravity.BOTTOM
             )
         }
@@ -127,7 +132,7 @@ class AerialDreamService : DreamService() {
         val overlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
-            setPadding(dp(36), dp(24), dp(36), dp(42))
+            setPadding(dp(40), dp(24), dp(40), dp(42))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -143,7 +148,7 @@ class AerialDreamService : DreamService() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 58f)
             typeface = outfitTypeface
             letterSpacing = -0.02f
-            setShadowLayer(18f, 0f, 4f, Color.argb(140, 0, 0, 0))
+            setShadowLayer(18f, 0f, 4f, Color.argb(160, 0, 0, 0))
             tag = "dream_clock"
         }
         overlay.addView(timeClock)
@@ -151,90 +156,105 @@ class AerialDreamService : DreamService() {
         val dateClock = TextClock(this).apply {
             format12Hour = "EEEE, MMMM d"
             format24Hour = "EEEE, d MMMM"
-            setTextColor(Color.argb(200, 142, 197, 252))
+            setTextColor(Color.argb(210, 142, 197, 252))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = interTypeface
             setPadding(dp(2), dp(2), 0, dp(12))
-            setShadowLayer(10f, 0f, 2f, Color.argb(120, 0, 0, 0))
+            setShadowLayer(10f, 0f, 2f, Color.argb(140, 0, 0, 0))
             tag = "dream_date"
         }
         overlay.addView(dateClock)
 
         val title = TextView(this).apply {
             setTextColor(Color.argb(235, 234, 240, 247))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = outfitTypeface
-            setShadowLayer(12f, 0f, 2f, Color.argb(130, 0, 0, 0))
+            maxLines = 1
+            setShadowLayer(12f, 0f, 2f, Color.argb(150, 0, 0, 0))
         }
         titleView = title
         overlay.addView(title)
 
-        val caption = TextView(this).apply {
-            setTextColor(Color.argb(190, 200, 212, 228))
+        val folder = TextView(this).apply {
+            setTextColor(Color.argb(180, 190, 204, 222))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = interTypeface
-            maxLines = 2
-            setPadding(0, dp(4), 0, 0)
-            setShadowLayer(10f, 0f, 2f, Color.argb(120, 0, 0, 0))
+            maxLines = 1
+            setPadding(0, dp(3), 0, 0)
+            setShadowLayer(10f, 0f, 2f, Color.argb(140, 0, 0, 0))
         }
-        captionView = caption
-        overlay.addView(caption)
+        folderView = folder
+        overlay.addView(folder)
 
         root.addView(overlay)
-        playerView.tag = "dream_player_view"
         return root
     }
 
-    private fun startAerialPlayback() {
+    private fun startUsbPlayback() {
         val prefsRepo = AerialPreferencesRepository(applicationContext)
-        val feedClient = AppleAerialFeedClient()
+        val scanner = UsbVideoScanner(applicationContext)
 
         serviceScope.launch {
             activeSettings = prefsRepo.settings.first()
+            val treeUri = prefsRepo.usbTreeUri.first()
+            val fileUris = prefsRepo.individualVideoUris.first()
+            val urlVideos = prefsRepo.customUrlVideos.first()
             val favoriteIds = prefsRepo.favoriteIds.first()
             applyOverlayVisibility()
 
-            val catalogResult = feedClient.fetchCatalog()
-            val assets = catalogResult.getOrNull().orEmpty()
-            if (assets.isEmpty()) {
-                titleView?.text = getString(R.string.error_feed_title)
-                captionView?.text = getString(R.string.error_feed_subtitle)
+            if (treeUri.isNullOrBlank() && fileUris.isEmpty() && urlVideos.isEmpty()) {
+                titleView?.text = getString(R.string.empty_usb_title)
+                folderView?.text = getString(R.string.empty_usb_subtitle)
                 return@launch
             }
 
-            val baseList = if (favoriteIds.isNotEmpty()) {
-                assets.filter { it.id in favoriteIds }.ifEmpty { assets }
+            val localVideos = if (!treeUri.isNullOrBlank() || fileUris.isNotEmpty()) {
+                scanner.scanSources(treeUri, fileUris).getOrNull().orEmpty()
             } else {
-                assets
+                emptyList()
+            }
+            val videos = (localVideos + urlVideos).distinctBy { it.uriString }
+            if (videos.isEmpty()) {
+                titleView?.text = getString(R.string.error_usb_title)
+                folderView?.text = getString(R.string.error_usb_subtitle)
+                return@launch
+            }
+
+            val folderScoped = if (activeSettings.selectedFolder != "All") {
+                videos.filter { it.folderName == activeSettings.selectedFolder }.ifEmpty { videos }
+            } else {
+                videos
+            }
+
+            val baseList = if (activeSettings.playFavoritesOnly && favoriteIds.isNotEmpty()) {
+                folderScoped.filter { it.id in favoriteIds }.ifEmpty { folderScoped }
+            } else {
+                folderScoped
             }
             playlist = if (activeSettings.autoShuffle) baseList.shuffled() else baseList
 
-            val hdrSupported = supportsHdrPlayback()
-            val mediaItems = playlist.mapNotNull { asset ->
-                asset.resolveStreamUrl(activeSettings.quality, hdrSupported)?.let { url ->
-                    MediaItem.Builder().setUri(url).setMediaId(asset.id).build()
-                }
-            }
-            if (mediaItems.isEmpty()) {
-                return@launch
-            }
-
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                val hasHdr = activeSettings.quality == com.example.data.model.VideoQuality.UHD_4K_HDR && hdrSupported
-                window?.colorMode = if (hasHdr) {
-                    android.content.pm.ActivityInfo.COLOR_MODE_HDR
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val useHdr = activeSettings.enableHdrColorMode && supportsHdrPlayback()
+                window?.colorMode = if (useHdr) {
+                    ActivityInfo.COLOR_MODE_HDR
                 } else {
-                    android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
+                    ActivityInfo.COLOR_MODE_DEFAULT
                 }
             }
 
             val exoPlayer = ExoPlayer.Builder(this@AerialDreamService).build().apply {
                 volume = 0f
-                videoScalingMode = androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
                 repeatMode = if (activeSettings.loopCurrent) {
                     Player.REPEAT_MODE_ONE
                 } else {
                     Player.REPEAT_MODE_ALL
+                }
+                val mediaItems = playlist.map { video ->
+                    MediaItem.Builder()
+                        .setUri(Uri.parse(video.uriString))
+                        .setMediaId(video.id)
+                        .build()
                 }
                 setMediaItems(mediaItems)
                 prepare()
@@ -242,9 +262,7 @@ class AerialDreamService : DreamService() {
             }
             player = exoPlayer
 
-            val root = window?.decorView
-            root?.findViewWithTag<PlayerView>("dream_player_view")?.player = exoPlayer
-
+            window?.decorView?.findViewWithTag<PlayerView>("dream_player_view")?.player = exoPlayer
             startOverlayLoop()
         }
     }
@@ -255,8 +273,10 @@ class AerialDreamService : DreamService() {
             if (activeSettings.showClock) View.VISIBLE else View.GONE
         overlay.findViewWithTag<View>("dream_date")?.visibility =
             if (activeSettings.showClock && activeSettings.showDate) View.VISIBLE else View.GONE
-        captionView?.visibility =
-            if (activeSettings.showLocationCaptions) View.VISIBLE else View.GONE
+        titleView?.visibility =
+            if (activeSettings.showVideoTitle) View.VISIBLE else View.GONE
+        folderView?.visibility =
+            if (activeSettings.showVideoTitle) View.VISIBLE else View.GONE
     }
 
     private fun startOverlayLoop() {
@@ -265,22 +285,20 @@ class AerialDreamService : DreamService() {
             var tick = 0
             while (isActive) {
                 val p = player
-                if (p != null && playlist.isNotEmpty()) {
+                if (p != null && playlist.isNotEmpty() && activeSettings.showVideoTitle) {
                     val mediaId = p.currentMediaItem?.mediaId
-                    val asset = playlist.firstOrNull { it.id == mediaId } ?: playlist.firstOrNull()
-                    if (asset != null) {
-                        if (titleView?.text?.toString() != asset.title) {
-                            titleView?.text = asset.title
+                    val video = playlist.firstOrNull { it.id == mediaId } ?: playlist.firstOrNull()
+                    if (video != null) {
+                        if (titleView?.text?.toString() != video.title) {
+                            titleView?.text = video.title
                         }
-                        if (activeSettings.showLocationCaptions) {
-                            val sec = (p.currentPosition / 1000L).coerceAtLeast(0L)
-                            val newCaption = asset.captionAtSeconds(sec).orEmpty()
-                            if (captionView?.text?.toString() != newCaption) {
-                                captionView?.animate()?.alpha(0f)?.setDuration(250)?.withEndAction {
-                                    captionView?.text = newCaption
-                                    captionView?.animate()?.alpha(1f)?.setDuration(350)?.start()
-                                }?.start()
-                            }
+                        val meta = listOfNotNull(
+                            video.folderName.takeIf { it.isNotBlank() },
+                            video.extensionBadge,
+                            video.formattedSize.takeIf { it.isNotBlank() }
+                        ).joinToString("  ·  ")
+                        if (folderView?.text?.toString() != meta) {
+                            folderView?.text = meta
                         }
                     }
                 }
